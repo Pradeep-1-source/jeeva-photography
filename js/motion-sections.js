@@ -163,11 +163,8 @@ function useIsCoarsePointer() {
    ============================================================================ */
 function HeroPhotographerStage() {
   const stageRef = useRef(null);
-  const videoRef = useRef(null);
   const [poseIndex, setPoseIndex] = useState(0);
-  const [useVideoMode, setUseVideoMode] = useState(true);
-  const [videoReady, setVideoReady] = useState(false);
-  const [activeStripIdx, setActiveStripIdx] = useState(2);
+  const [activeStripIdx, setActiveStripIdx] = useState(0);
   const [studioName, setStudioName] = useState('Jeeva');
   const [studioSub, setStudioSub] = useState('Photography');
   const prefersReduced = useReducedMotion();
@@ -201,112 +198,47 @@ function HeroPhotographerStage() {
     });
   }, []);
 
-  // Scroll-scrubbed thumbnail highlight (fallback when video unavailable)
+  // Animate suited Hero character poses, thumbnail strip & lens flash strictly during pinned Hero scroll
   useEffect(() => {
     if (prefersReduced) return;
-    if (!useVideoMode) {
-      const onScrollFallback = () => {
-        const pinTravel = getHeroPinTravel();
-        const p = Math.max(0, Math.min(1, window.scrollY / pinTravel));
-        const nextPose = Math.min(HERO_POSES.length - 1, Math.floor(p * HERO_POSES.length));
-        setPoseIndex(nextPose);
-      };
-      onScrollFallback();
-      window.addEventListener('scroll', onScrollFallback, { passive: true });
-      return () => window.removeEventListener('scroll', onScrollFallback);
-    }
-  }, [prefersReduced, useVideoMode]);
-
-  // Scrub transparent foreground video & thumbnail strip strictly during pinned Hero scroll
-  useEffect(() => {
-    const vid = videoRef.current;
-    if (!vid || !useVideoMode) return;
-
-    vid.pause();
-
-    if (prefersReduced) {
-      try { vid.currentTime = 0; } catch {}
-      return;
-    }
-
-    let rafId = null;
-    let targetTime = 0;
-    let smoothTime = 0;
-
-    const getScrollProgress = () => {
-      const pinTravel = getHeroPinTravel();
-      return Math.max(0, Math.min(1, window.scrollY / pinTravel));
-    };
-
-    const tick = () => {
-      rafId = null;
-      const duration = vid.duration && Number.isFinite(vid.duration) ? vid.duration : 8;
-      const maxTime = Math.max(0, duration - 0.04);
-      const p = getScrollProgress();
-      targetTime = p * maxTime;
-
-      smoothTime += (targetTime - smoothTime) * 0.25;
-      if (Math.abs(targetTime - smoothTime) < 0.008) {
-        smoothTime = targetTime;
-      }
-
-      if (vid.readyState >= 1 && !vid.seeking) {
-        if (Math.abs(vid.currentTime - smoothTime) > 0.015) {
-          try {
-            vid.currentTime = smoothTime;
-          } catch {}
-        }
-      }
-
-      if (Math.abs(targetTime - smoothTime) > 0.008 || vid.seeking) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
 
     const onScroll = () => {
-      const p = getScrollProgress();
+      const pinTravel = getHeroPinTravel();
+      const p = Math.max(0, Math.min(1, window.scrollY / pinTravel));
+
+      // Pose sequence across pinned scroll: 0..0.34 Pose 1 -> 0.34..0.72 Pose 2 -> 0.72..1.0 Pose 3 (camera to eye!)
+      let nextPose = 0;
+      if (p >= 0.65) {
+        nextPose = 2;
+      } else if (p >= 0.30) {
+        nextPose = 1;
+      }
+      setPoseIndex(nextPose);
+
       const nextStrip = Math.min(HERO_STRIP_PHOTOS.length - 1, Math.floor(p * HERO_STRIP_PHOTOS.length));
       setActiveStripIdx(nextStrip);
 
-      // Subtle lens flash glint right when Jeeva aims camera at viewer during pinned scroll
+      // Subtle lens flash glint when camera reaches eye aim (0.66 -> 0.96)
       const lensFlash = document.getElementById('jpHeroLensFlash');
       if (lensFlash) {
-        if (p > 0.26 && p < 0.48) {
-          const flashWave = Math.sin(((p - 0.26) / 0.22) * Math.PI);
+        if (p > 0.66 && p < 0.96) {
+          const flashWave = Math.sin(((p - 0.66) / 0.30) * Math.PI);
           lensFlash.style.opacity = String((flashWave * 0.92).toFixed(3));
           lensFlash.style.transform = `translate(-50%, -50%) scale(${(0.6 + flashWave * 0.75).toFixed(3)})`;
         } else {
           lensFlash.style.opacity = '0';
         }
       }
-
-      if (rafId === null) {
-        rafId = requestAnimationFrame(tick);
-      }
     };
 
-    const onReady = () => {
-      vid.pause();
-      onScroll();
-    };
-
-    vid.addEventListener('loadedmetadata', onReady);
-    vid.addEventListener('loadeddata', onReady);
+    onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll, { passive: true });
-
-    if (vid.readyState >= 1) {
-      onReady();
-    }
-
     return () => {
-      vid.removeEventListener('loadedmetadata', onReady);
-      vid.removeEventListener('loadeddata', onReady);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
-      if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [prefersReduced, useVideoMode]);
+  }, [prefersReduced]);
 
   // Subtle pointer parallax on desktop
   const mouseX = useMotionValue(0);
@@ -426,12 +358,13 @@ function HeroPhotographerStage() {
       h(
         motion.div,
         {
+          id: 'heroMainCharacterLayer',
           className: 'jp-hero-cutout-float',
           style: { y: isMobileOrCoarse || prefersReduced ? 0 : personY },
           animate: prefersReduced
             ? {}
             : {
-                y: [0, -7, 0],
+                y: [0, -5, 0],
               },
           transition: {
             duration: 5.2,
@@ -439,70 +372,51 @@ function HeroPhotographerStage() {
             ease: 'easeInOut',
           },
         },
-        useVideoMode
-          ? h(
-              'video',
-              {
-                ref: videoRef,
-                className: `jp-hero-cutout-img jp-hero-cutout-video ${videoReady ? 'is-ready' : ''}`,
-                muted: true,
-                playsInline: true,
-                preload: 'auto',
-                poster: 'images/hero-photographer-1.png',
-                'aria-label': 'Jeeva — Scroll-Animated Fine-Art Photographer',
-                onCanPlay: () => setVideoReady(true),
-                onLoadedData: () => setVideoReady(true),
-                onError: () => setUseVideoMode(false),
-              },
-              h('source', { src: 'images/jeeva-photographer-transparent.webm', type: 'video/webm' })
-            )
-          : h(
-              AnimatePresence,
-              { mode: 'sync' },
-              h(motion.img, {
-                key: currentPose.src,
-                src: currentPose.src,
-                alt: currentPose.alt,
-                className: 'jp-hero-cutout-img',
-                draggable: false,
-                initial: prefersReduced
-                  ? { opacity: 1 }
-                  : { opacity: 0, scale: 0.975, y: 8, filter: 'blur(3px)' },
-                animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
-                exit: prefersReduced
-                  ? { opacity: 0 }
-                  : { opacity: 0, scale: 1.02, y: -6, filter: 'blur(3px)' },
-                transition: { duration: 0.72, ease: [0.22, 1, 0.36, 1] },
-              })
-            ),
-        // Camera shutter lens flash glint triggered when scroll begins
+        h(
+          AnimatePresence,
+          { mode: 'sync' },
+          h(motion.img, {
+            key: currentPose.src,
+            src: currentPose.src,
+            alt: currentPose.alt,
+            className: 'jp-hero-cutout-img',
+            draggable: false,
+            initial: prefersReduced
+              ? { opacity: 1 }
+              : { opacity: 0, scale: 0.975, y: 6, filter: 'blur(2px)' },
+            animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+            exit: prefersReduced
+              ? { opacity: 0 }
+              : { opacity: 0, scale: 1.02, y: -4, filter: 'blur(2px)' },
+            transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] },
+          })
+        ),
+        // Camera shutter lens flash glint
         h('div', { id: 'jpHeroLensFlash', className: 'jp-hero-lens-flash', 'aria-hidden': 'true' })
       ),
-      // Pose dots shown only in static fallback mode
-      !useVideoMode &&
-        h(
-          motion.div,
-          {
-            className: 'jp-hero-pose-pills',
-            initial: { opacity: 0, y: 12 },
-            animate: { opacity: 1, y: 0 },
-            transition: { delay: 0.55, duration: 0.6 },
-          },
-          HERO_POSES.map((pose, idx) =>
-            h(
-              'button',
-              {
-                key: pose.src,
-                type: 'button',
-                className: `jp-pose-dot ${idx === poseIndex ? 'active' : ''}`,
-                onClick: () => setPoseIndex(idx),
-                'aria-label': `Show photographer pose ${idx + 1}`,
-                title: pose.caption,
-              },
-              h('span', { className: 'jp-pose-dot-inner' })
-            )
+      h(
+        motion.div,
+        {
+          className: 'jp-hero-pose-pills',
+          initial: { opacity: 0, y: 12 },
+          animate: { opacity: 1, y: 0 },
+          transition: { delay: 0.55, duration: 0.6 },
+        },
+        HERO_POSES.map((pose, idx) =>
+          h(
+            'button',
+            {
+              key: pose.src,
+              type: 'button',
+              className: `jp-pose-dot ${idx === poseIndex ? 'active' : ''}`,
+              onClick: () => setPoseIndex(idx),
+              'aria-label': `Show photographer pose ${idx + 1}`,
+              title: pose.caption,
+            },
+            h('span', { className: 'jp-pose-dot-inner' })
           )
         )
+      )
     ),
 
     // Layer 3: Horizontal Photography Thumbnail Strip Below Character
@@ -634,13 +548,12 @@ function AboutFloatingFounder() {
 
     const updateJourney = () => {
       rafId = null;
-      const badge = document.getElementById('heroFounderProfileBadge');
-      const badgeImg = badge ? badge.querySelector('.jp-hero-profile-img') : null;
+      const heroCharWrap = document.querySelector('.jp-hero-cutout-wrap');
+      const heroCharLayer = document.getElementById('heroMainCharacterLayer');
       const targetImg = stageRef.current ? stageRef.current.querySelector('.jp-founder-fullbody-img') : null;
       const ghost = document.getElementById('jpScrollingFounderGhost');
-      const lensFlash = document.getElementById('jpHeroLensFlash');
 
-      if (!badge || !badgeImg || !targetImg || !stageRef.current || !ghost) return;
+      if (!heroCharWrap || !heroCharLayer || !targetImg || !stageRef.current || !ghost) return;
 
       const heroEl = document.getElementById('hero');
       const vpEl = document.getElementById('heroStickyViewport');
@@ -648,45 +561,51 @@ function AboutFloatingFounder() {
 
       const stageRect = stageRef.current.getBoundingClientRect();
       const targetStageDocTop = stageRect.top + window.scrollY;
-      // Launch profile-to-standing transition right after sticky Hero unpins
-      const startScroll = pinTravel + 8;
+      // Send the main Hero character down into the About standing frame right after sticky Hero unpins
+      const startScroll = pinTravel + 6;
       const endScroll = Math.max(startScroll + 240, targetStageDocTop - Math.max(90, window.innerHeight * 0.32));
       const rawP = Math.max(0, Math.min(1, (window.scrollY - startScroll) / (endScroll - startScroll)));
       // Smooth easeInOutQuad
       const p = rawP < 0.5 ? 2 * rawP * rawP : 1 - Math.pow(-2 * rawP + 2, 2) / 2;
 
-      if (rawP <= 0.015) {
-        badgeImg.style.opacity = '1';
-        badge.classList.remove('is-launched');
+      if (rawP <= 0.01) {
+        heroCharLayer.style.opacity = '1';
         ghost.style.opacity = '0';
         targetImg.style.opacity = '0';
         setFounderLanded(false);
       } else if (rawP < 0.96) {
-        badgeImg.style.opacity = '0';
-        badge.classList.add('is-launched');
+        const hRect = heroCharWrap.getBoundingClientRect();
+        const tRect = targetImg.getBoundingClientRect();
+
+        // Cross-dissolve smoothly out of Hero character into descending full-body character
+        const fadeFactor = Math.min(1, (rawP - 0.01) / 0.14);
+        heroCharLayer.style.opacity = String((1 - fadeFactor).toFixed(3));
+        ghost.style.opacity = String(fadeFactor.toFixed(3));
         targetImg.style.opacity = '0';
 
-        const bRect = badgeImg.getBoundingClientRect();
-        const tRect = targetImg.getBoundingClientRect();
-        const bCx = bRect.left + bRect.width / 2;
-        const bCy = bRect.top + bRect.height / 2;
-        const tCx = tRect.left + tRect.width / 2;
-        const tCy = tRect.top + tRect.height / 2;
+        const aspect = tRect.height > 0 ? tRect.width / tRect.height : 0.38;
+        const startH = Math.max(240, hRect.height * 1.38);
+        const startW = startH * aspect;
+        const startCx = hRect.left + hRect.width / 2;
+        const startCy = hRect.top + startH * 0.44;
 
-        const cx = bCx + (tCx - bCx) * p;
-        const cy = bCy + (tCy - bCy) * p;
-        const w = bRect.width + (tRect.width - bRect.width) * p;
-        const hPx = bRect.height + (tRect.height - bRect.height) * p;
+        const endH = tRect.height;
+        const endW = tRect.width;
+        const endCx = tRect.left + tRect.width / 2;
+        const endCy = tRect.top + tRect.height / 2;
+
+        const cx = startCx + (endCx - startCx) * p;
+        const cy = startCy + (endCy - startCy) * p;
+        const w = startW + (endW - startW) * p;
+        const hPx = startH + (endH - startH) * p;
 
         ghost.style.width = `${w.toFixed(1)}px`;
         ghost.style.height = `${hPx.toFixed(1)}px`;
         ghost.style.transform = `translate3d(${(cx - w / 2).toFixed(1)}px, ${(cy - hPx / 2).toFixed(1)}px, 0)`;
-        ghost.style.opacity = '1';
 
         setFounderLanded(rawP >= 0.74);
       } else {
-        badgeImg.style.opacity = '0';
-        badge.classList.add('is-launched');
+        heroCharLayer.style.opacity = '0';
         ghost.style.opacity = '0';
         targetImg.style.opacity = '1';
         setFounderLanded(true);

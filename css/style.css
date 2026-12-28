@@ -4401,7 +4401,7 @@ ul, ol {
 
 .jp-founder-scene {
   position: relative;
-  min-height: 525px;
+  min-height: clamp(450px, 67vh, 525px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -4424,7 +4424,7 @@ ul, ol {
 }
 
 .jp-founder-fullbody-img {
-  height: 490px;
+  height: clamp(400px, 59vh, 490px);
   width: auto;
   max-width: 100%;
   object-fit: contain;
@@ -4487,25 +4487,25 @@ ul, ol {
 }
 
 .jp-slot-top-left {
-  top: 7%;
+  top: 2%;
   left: 2%;
   transform: translateZ(38px);
 }
 
 .jp-slot-top-right {
-  top: 9%;
+  top: 3%;
   right: 2%;
   transform: translateZ(48px);
 }
 
 .jp-slot-bottom-left {
-  bottom: 18%;
+  bottom: 12%;
   left: 0%;
   transform: translateZ(56px);
 }
 
 .jp-slot-bottom-right {
-  bottom: 16%;
+  bottom: 11%;
   right: 0%;
   transform: translateZ(42px);
 }
