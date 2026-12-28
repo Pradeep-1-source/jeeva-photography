@@ -1,34 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import {
-  motion,
-  AnimatePresence,
-  useScroll,
-  useTransform,
-  useSpring,
-  useMotionValue,
-  useReducedMotion,
-} from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 
 const h = React.createElement;
-
-const HERO_POSES = [
-  {
-    src: 'images/hero-photographer-1.png',
-    alt: 'Jeeva — Fine-Art Wedding Photographer Portrait',
-    caption: '01 · Visual Storyteller',
-  },
-  {
-    src: 'images/hero-photographer-2.png',
-    alt: 'Jeeva — Focusing the Camera Lens',
-    caption: '02 · Precision & Light',
-  },
-  {
-    src: 'images/hero-photographer-3.png',
-    alt: 'Jeeva — Capturing Timeless Moments Through the Lens',
-    caption: '03 · Framing Emotion',
-  },
-];
 
 const HERO_STRIP_PHOTOS = [
   {
@@ -159,18 +133,12 @@ function useIsCoarsePointer() {
 }
 
 /* ============================================================================
-   ANIMATION 1: HERO PHOTOGRAPHER STAGE
+   ANIMATION 1: GSAP SCROLLTRIGGER PINNED VIDEO SCRUBBING HERO
    ============================================================================ */
 function HeroPhotographerStage() {
   const stageRef = useRef(null);
-  const wordmarkRef = useRef(null);
-  const charLayerRef = useRef(null);
-  const pose1Ref = useRef(null);
-  const pose2Ref = useRef(null);
-  const pose3Ref = useRef(null);
-  const stripTrackRef = useRef(null);
+  const videoRef = useRef(null);
   const progressBarRef = useRef(null);
-  const [poseIndex, setPoseIndex] = useState(0);
   const [activeStripIdx, setActiveStripIdx] = useState(0);
   const [studioName, setStudioName] = useState('Jeeva');
   const [studioSub, setStudioSub] = useState('Photography');
@@ -197,169 +165,151 @@ function HeroPhotographerStage() {
     };
   }, []);
 
-  // Preload photographer pose cutouts for instantaneous zero-flicker morphing
+  // Real GSAP ScrollTrigger pinning + video.currentTime synchronization
   useEffect(() => {
-    HERO_POSES.forEach((p) => {
-      const img = new Image();
-      img.src = p.src;
-    });
-  }, []);
+    const vid = videoRef.current;
+    const heroEl = document.getElementById('hero');
+    if (!vid || !heroEl) return;
 
-  // Continuous 60fps scroll-scrubbed animation from pixel 1 across pinned Hero scroll
-  useEffect(() => {
-    if (prefersReduced) return;
+    // Never allow independent autoplay
+    vid.pause();
+    try {
+      vid.currentTime = 0;
+    } catch {}
 
+    if (prefersReduced || typeof window.gsap === 'undefined' || typeof window.ScrollTrigger === 'undefined') {
+      return;
+    }
+
+    const gsap = window.gsap;
+    const ScrollTrigger = window.ScrollTrigger;
+    gsap.registerPlugin(ScrollTrigger);
+
+    let targetProgress = 0;
     let rafId = null;
-    let smoothP = Math.max(0, Math.min(1, window.scrollY / getHeroPinTravel()));
+    let pendingSeek = false;
+    let stInstance = null;
 
-    const applyScrollFrame = (p) => {
-      // Smooth continuous pose cross-blending across 0 -> 1 (zero dead zone!)
-      // Pose 1 (0.0 -> 0.48), Pose 2 (0.15 -> 0.85 peak 0.48), Pose 3 (0.52 -> 1.0)
-      const w1 = Math.max(0, Math.min(1, 1 - p / 0.44));
-      const w3 = Math.max(0, Math.min(1, (p - 0.50) / 0.42));
-      const w2 = Math.max(0, Math.min(1, 1 - w1 - w3));
-
-      if (pose1Ref.current) {
-        pose1Ref.current.style.opacity = w1.toFixed(3);
-        pose1Ref.current.style.transform = `scale(${(1 + p * 0.04).toFixed(4)})`;
-      }
-      if (pose2Ref.current) {
-        pose2Ref.current.style.opacity = w2.toFixed(3);
-        pose2Ref.current.style.transform = `scale(${(0.99 + Math.sin(p * Math.PI) * 0.05).toFixed(4)})`;
-      }
-      if (pose3Ref.current) {
-        pose3Ref.current.style.opacity = w3.toFixed(3);
-        pose3Ref.current.style.transform = `scale(${(0.98 + w3 * 0.04).toFixed(4)})`;
+    const syncVideoFrame = () => {
+      rafId = null;
+      if (!vid || vid.readyState < 1 || !Number.isFinite(vid.duration) || vid.duration <= 0) {
+        return;
       }
 
-      // Continuous 3D camera-raise lift & subtle angle on character container
-      if (charLayerRef.current) {
-        const liftY = -Math.sin(p * Math.PI) * 14;
-        const zoom = 1 + Math.sin(p * Math.PI) * 0.075 + p * 0.02;
-        const tilt = Math.sin(p * Math.PI * 2) * -1.4;
-        charLayerRef.current.style.transform = `translate3d(0, ${liftY.toFixed(2)}px, 0) scale(${zoom.toFixed(4)}) rotateZ(${tilt.toFixed(2)}deg)`;
+      // Guarantee video never auto-plays independently
+      if (!vid.paused) {
+        vid.pause();
       }
 
-      // Continuous backdrop typography zoom & depth parallax
-      if (wordmarkRef.current) {
-        const wmScale = 0.98 + p * 0.12;
-        const wmY = p * -10;
-        wordmarkRef.current.style.transform = `translate3d(0, ${wmY.toFixed(2)}px, 0) scale(${wmScale.toFixed(4)})`;
-      }
+      const maxTime = Math.max(0, vid.duration - 0.04);
+      const nextTime = Math.max(0, Math.min(maxTime, targetProgress * maxTime));
 
-      // Continuous horizontal thumbnail strip glide
-      if (stripTrackRef.current && !isMobileOrCoarse) {
-        const shiftX = (0.5 - p) * 56;
-        stripTrackRef.current.style.transform = `translate3d(${shiftX.toFixed(2)}px, 0, 0)`;
-      }
-
-      // Subtle hairline scroll progress bar
-      if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${p.toFixed(4)})`;
-      }
-
-      // Lens flash glint as Pose 3 raises camera to eye
-      const lensFlash = document.getElementById('jpHeroLensFlash');
-      if (lensFlash) {
-        if (p > 0.56 && p < 0.96) {
-          const flashWave = Math.sin(((p - 0.56) / 0.40) * Math.PI);
-          lensFlash.style.opacity = String((flashWave * 0.95).toFixed(3));
-          lensFlash.style.transform = `translate(-50%, -50%) scale(${(0.55 + flashWave * 0.85).toFixed(3)})`;
+      if (Math.abs(vid.currentTime - nextTime) > 0.012) {
+        if (!vid.seeking) {
+          try {
+            vid.currentTime = nextTime;
+          } catch {}
         } else {
-          lensFlash.style.opacity = '0';
+          pendingSeek = true;
         }
       }
     };
 
-    const tick = () => {
-      rafId = null;
-      const pinTravel = getHeroPinTravel();
-      const targetP = Math.max(0, Math.min(1, window.scrollY / pinTravel));
-      smoothP += (targetP - smoothP) * 0.22;
-      if (Math.abs(targetP - smoothP) < 0.002) {
-        smoothP = targetP;
-      }
-
-      applyScrollFrame(smoothP);
-
-      const nextPose = smoothP >= 0.65 ? 2 : smoothP >= 0.28 ? 1 : 0;
-      setPoseIndex(nextPose);
-      const nextStrip = Math.min(HERO_STRIP_PHOTOS.length - 1, Math.floor(smoothP * HERO_STRIP_PHOTOS.length));
-      setActiveStripIdx(nextStrip);
-
-      if (Math.abs(targetP - smoothP) >= 0.002) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-
-    const onScroll = () => {
+    const scheduleFrame = () => {
       if (rafId === null) {
-        rafId = requestAnimationFrame(tick);
+        rafId = requestAnimationFrame(syncVideoFrame);
       }
     };
 
-    applyScrollFrame(smoothP);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
+    const onSeeked = () => {
+      if (pendingSeek) {
+        pendingSeek = false;
+        scheduleFrame();
+      }
+    };
+
+    const onLoadedMetadata = () => {
+      vid.pause();
+      try {
+        vid.currentTime = 0;
+      } catch {}
+      scheduleFrame();
+      ScrollTrigger.refresh();
+    };
+
+    // Prime mobile WebKit/Chromium decoder on first touch without playing continuously
+    const primeMobileDecoder = () => {
+      if (vid.readyState >= 1 && vid.paused) {
+        const p = vid.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            vid.pause();
+            scheduleFrame();
+          }).catch(() => {});
+        }
+      }
+    };
+
+    vid.addEventListener('loadedmetadata', onLoadedMetadata);
+    vid.addEventListener('loadeddata', scheduleFrame);
+    vid.addEventListener('seeked', onSeeked);
+    window.addEventListener('touchstart', primeMobileDecoder, { once: true, passive: true });
+
+    const scrollDistance = isMobileOrCoarse ? '+=1500' : '+=2200';
+
+    const ctx = gsap.context(() => {
+      stInstance = ScrollTrigger.create({
+        trigger: heroEl,
+        start: 'top top',
+        end: scrollDistance,
+        pin: true,
+        pinSpacing: true,
+        anticipatePin: 1,
+        scrub: 0.5,
+        onUpdate: (self) => {
+          targetProgress = self.progress;
+
+          if (progressBarRef.current) {
+            progressBarRef.current.style.transform = `scaleX(${self.progress.toFixed(4)})`;
+          }
+
+          const nextStrip = Math.min(
+            HERO_STRIP_PHOTOS.length - 1,
+            Math.floor(self.progress * HERO_STRIP_PHOTOS.length)
+          );
+          setActiveStripIdx((prev) => (prev !== nextStrip ? nextStrip : prev));
+
+          // Subtle camera flash glint during Phase 3 (taking photograph ~0.32..0.52)
+          const lensFlash = document.getElementById('jpHeroLensFlash');
+          if (lensFlash) {
+            if (self.progress > 0.30 && self.progress < 0.52) {
+              const wave = Math.sin(((self.progress - 0.30) / 0.22) * Math.PI);
+              lensFlash.style.opacity = String((wave * 0.9).toFixed(3));
+              lensFlash.style.transform = `translate(-50%, -50%) scale(${(0.55 + wave * 0.8).toFixed(3)})`;
+            } else {
+              lensFlash.style.opacity = '0';
+            }
+          }
+
+          scheduleFrame();
+        },
+      });
+    }, heroEl);
+
+    if (vid.readyState >= 1) {
+      onLoadedMetadata();
+    }
+
     return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
+      vid.removeEventListener('loadedmetadata', onLoadedMetadata);
+      vid.removeEventListener('loadeddata', scheduleFrame);
+      vid.removeEventListener('seeked', onSeeked);
+      window.removeEventListener('touchstart', primeMobileDecoder);
       if (rafId !== null) cancelAnimationFrame(rafId);
+      if (stInstance) stInstance.kill();
+      ctx.revert();
     };
   }, [prefersReduced, isMobileOrCoarse]);
-
-  // Subtle pointer parallax on desktop
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
-  const springX = useSpring(mouseX, { stiffness: 90, damping: 22 });
-  const springY = useSpring(mouseY, { stiffness: 90, damping: 22 });
-
-  const bgTextX = useTransform(springX, [-1, 1], [18, -18]);
-  const bgTextY = useTransform(springY, [-1, 1], [10, -10]);
-  const personX = useTransform(springX, [-1, 1], [-14, 14]);
-  const personY = useTransform(springY, [-1, 1], [-8, 8]);
-  const personRotateY = useTransform(springX, [-1, 1], [-3.5, 3.5]);
-
-  // Scroll-based parallax using Framer Motion useScroll (starts after hero sticky unpins)
-  const { scrollYProgress } = useScroll({
-    target: stageRef,
-    offset: ['start start', 'end start'],
-  });
-  const scrollBgY = useTransform(scrollYProgress, [0, 1], [0, 28]);
-  const scrollPersonY = useTransform(scrollYProgress, [0, 1], [0, 14]);
-  const scrollStripY = useTransform(scrollYProgress, [0, 1], [0, -8]);
-
-  function getHeroPinTravel() {
-    const heroEl = document.getElementById('hero');
-    const vpEl = document.getElementById('heroStickyViewport');
-    if (heroEl && vpEl) {
-      return Math.max(240, heroEl.offsetHeight - vpEl.offsetHeight);
-    }
-    return 560;
-  }
-
-  useEffect(() => {
-    if (prefersReduced || isMobileOrCoarse) return;
-    const heroEl = document.getElementById('hero');
-    if (!heroEl) return;
-    const onMove = (e) => {
-      const rect = heroEl.getBoundingClientRect();
-      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
-      mouseX.set(Math.max(-1, Math.min(1, nx)));
-      mouseY.set(Math.max(-1, Math.min(1, ny)));
-    };
-    const onLeave = () => {
-      mouseX.set(0);
-      mouseY.set(0);
-    };
-    heroEl.addEventListener('mousemove', onMove, { passive: true });
-    heroEl.addEventListener('mouseleave', onLeave, { passive: true });
-    return () => {
-      heroEl.removeEventListener('mousemove', onMove);
-      heroEl.removeEventListener('mouseleave', onLeave);
-    };
-  }, [prefersReduced, isMobileOrCoarse, mouseX, mouseY]);
 
   const openPhotoLightbox = (idx) => {
     setActiveStripIdx(idx);
@@ -374,137 +324,66 @@ function HeroPhotographerStage() {
     }
   };
 
-  // Show 5 visible cards centered around activeStripIdx on desktop, or scrollable row
-  const currentPose = HERO_POSES[poseIndex];
-
   return h(
     'div',
     { ref: stageRef, className: 'jp-hero-stage' },
 
-    // Subtle champagne gold studio aura behind cutout
+    // Subtle champagne gold studio aura behind photographer
     h('div', { className: 'jp-hero-studio-aura', 'aria-hidden': 'true' }),
 
-    // Layer 1: Giant Editorial Typography Behind Photographer
+    // Layer 1: Large Gold JEEVA Typography Behind Photographer
     h(
-      motion.div,
+      'div',
       {
         className: 'jp-hero-backdrop-type',
         'aria-hidden': 'true',
-        initial: prefersReduced ? { opacity: 0.9 } : { opacity: 0, scale: 0.9, y: 28 },
-        animate: { opacity: 1, scale: 1, y: 0 },
-        transition: { duration: 1.05, ease: [0.16, 1, 0.3, 1] },
-        style: {
-          x: isMobileOrCoarse || prefersReduced ? 0 : bgTextX,
-          y: prefersReduced ? 0 : scrollBgY,
-        },
       },
       h(
-        motion.div,
-        {
-          ref: wordmarkRef,
-          className: 'jp-hero-wordmark-wrap',
-          style: { y: isMobileOrCoarse || prefersReduced ? 0 : bgTextY },
-        },
+        'div',
+        { className: 'jp-hero-wordmark-wrap' },
         h('span', { className: 'jp-hero-wordmark-sub' }, studioSub.toUpperCase()),
         h('span', { className: 'jp-hero-wordmark-main' }, studioName.toLowerCase())
       )
     ),
 
-    // Layer 2: Realistic Cutout Photographer with Smooth Pose Transitions
+    // Layer 2: Transparent Photographer Video Synchronized Strictly to Scroll (No autoplay, no floating)
     h(
-      motion.div,
-      {
-        className: 'jp-hero-cutout-wrap',
-        initial: prefersReduced ? { opacity: 1 } : { opacity: 0, y: 42, scale: 0.95 },
-        animate: { opacity: 1, y: 0, scale: 1 },
-        transition: { duration: 0.95, delay: 0.14, ease: [0.16, 1, 0.3, 1] },
-        style: {
-          x: isMobileOrCoarse || prefersReduced ? 0 : personX,
-          y: prefersReduced ? 0 : scrollPersonY,
-          rotateY: isMobileOrCoarse || prefersReduced ? 0 : personRotateY,
-        },
-      },
+      'div',
+      { className: 'jp-hero-cutout-wrap' },
       h(
         'div',
         {
           id: 'heroMainCharacterLayer',
-          ref: charLayerRef,
           className: 'jp-hero-cutout-float',
         },
-        h('img', {
-          ref: pose1Ref,
-          src: HERO_POSES[0].src,
-          alt: HERO_POSES[0].alt,
-          className: 'jp-hero-cutout-img jp-hero-pose-layer',
-          style: { opacity: 1 },
-          draggable: false,
-        }),
-        h('img', {
-          ref: pose2Ref,
-          src: HERO_POSES[1].src,
-          alt: HERO_POSES[1].alt,
-          className: 'jp-hero-cutout-img jp-hero-pose-layer',
-          style: { opacity: 0 },
-          draggable: false,
-        }),
-        h('img', {
-          ref: pose3Ref,
-          src: HERO_POSES[2].src,
-          alt: HERO_POSES[2].alt,
-          className: 'jp-hero-cutout-img jp-hero-pose-layer',
-          style: { opacity: 0 },
-          draggable: false,
-        }),
-        // Camera shutter lens flash glint
+        h(
+          'video',
+          {
+            ref: videoRef,
+            id: 'heroScrubVideo',
+            className: 'jp-hero-cutout-img jp-hero-cutout-video',
+            muted: true,
+            playsInline: true,
+            preload: 'auto',
+            'aria-label': 'Jeeva — Scroll-Controlled Fine-Art Photographer Animation',
+          },
+          h('source', { src: 'images/jeeva-photographer-transparent.webm', type: 'video/webm' })
+        ),
         h('div', { id: 'jpHeroLensFlash', className: 'jp-hero-lens-flash', 'aria-hidden': 'true' })
-      ),
-      h(
-        motion.div,
-        {
-          className: 'jp-hero-pose-pills',
-          initial: { opacity: 0, y: 12 },
-          animate: { opacity: 1, y: 0 },
-          transition: { delay: 0.55, duration: 0.6 },
-        },
-        HERO_POSES.map((pose, idx) =>
-          h(
-            'button',
-            {
-              key: pose.src,
-              type: 'button',
-              className: `jp-pose-dot ${idx === poseIndex ? 'active' : ''}`,
-              onClick: () => {
-                const pinTravel = getHeroPinTravel();
-                const targetY = idx === 0 ? 0 : idx === 1 ? Math.round(pinTravel * 0.45) : Math.round(pinTravel * 0.92);
-                window.scrollTo({ top: targetY, behavior: 'smooth' });
-              },
-              'aria-label': `Scroll to photographer pose ${idx + 1}`,
-              title: pose.caption,
-            },
-            h('span', { className: 'jp-pose-dot-inner' })
-          )
-        )
       )
     ),
 
     // Layer 3: Horizontal Photography Thumbnail Strip Below Character
     h(
-      motion.div,
-      {
-        className: 'jp-hero-strip-wrap',
-        initial: prefersReduced ? { opacity: 1 } : { opacity: 0, y: 26 },
-        animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.85, delay: 0.32, ease: [0.16, 1, 0.3, 1] },
-        style: { y: prefersReduced ? 0 : scrollStripY },
-      },
+      'div',
+      { className: 'jp-hero-strip-wrap' },
       h(
         'div',
-        { ref: stripTrackRef, className: 'jp-hero-strip-track', role: 'list', 'aria-label': 'Featured Wedding Photography Strip' },
+        { className: 'jp-hero-strip-track', role: 'list', 'aria-label': 'Featured Wedding Photography Strip' },
         HERO_STRIP_PHOTOS.map((photo, idx) => {
           const isActive = idx === activeStripIdx;
-          const dist = Math.abs(idx - activeStripIdx);
           return h(
-            motion.button,
+            'button',
             {
               key: photo.src,
               type: 'button',
@@ -512,15 +391,6 @@ function HeroPhotographerStage() {
               className: `jp-strip-card ${isActive ? 'is-active' : ''}`,
               onClick: () => openPhotoLightbox(idx),
               onMouseEnter: () => setActiveStripIdx(idx),
-              animate: prefersReduced
-                ? {}
-                : {
-                    scale: isActive ? 1.07 : dist === 1 ? 0.98 : 0.93,
-                    opacity: isActive ? 1 : dist === 1 ? 0.84 : 0.62,
-                    y: isActive ? -5 : 0,
-                  },
-              whileHover: prefersReduced ? {} : { scale: 1.08, opacity: 1, y: -6 },
-              transition: { type: 'spring', stiffness: 260, damping: 22 },
               'aria-label': `Preview ${photo.title}`,
             },
             h('img', {
@@ -530,15 +400,13 @@ function HeroPhotographerStage() {
               loading: 'eager',
               draggable: false,
             }),
-            h(
-              'span',
-              { className: 'jp-strip-caption' },
-              photo.categoryLabel
-            )
+            h('span', { className: 'jp-strip-caption' }, photo.categoryLabel)
           );
         })
       )
     ),
+
+    // Scroll Scrub Progress Bar
     h(
       'div',
       { className: 'jp-hero-scroll-progress-track', 'aria-hidden': 'true' },
@@ -552,8 +420,6 @@ function HeroPhotographerStage() {
    ============================================================================ */
 function AboutFloatingFounder() {
   const stageRef = useRef(null);
-  const founderWrapRef = useRef(null);
-  const cardsRef = useRef([]);
   const [founderName, setFounderName] = useState('Jeeva');
   const [founderRole, setFounderRole] = useState('Founder & Lead Artist');
   const prefersReduced = useReducedMotion();
@@ -579,134 +445,13 @@ function AboutFloatingFounder() {
     };
   }, []);
 
-  // Subtle 3D stage tilt on mouse move (desktop)
-  const pointerX = useMotionValue(0);
-  const pointerY = useMotionValue(0);
-  const tiltX = useSpring(useTransform(pointerY, [-1, 1], [5, -5]), { stiffness: 120, damping: 20 });
-  const tiltY = useSpring(useTransform(pointerX, [-1, 1], [-6, 6]), { stiffness: 120, damping: 20 });
-
+  // Refresh ScrollTrigger once About stage renders so Hero pin spacing is respected
   useEffect(() => {
-    if (prefersReduced || isMobileOrCoarse) return;
-    const el = stageRef.current;
-    if (!el) return;
-    const onMove = (e) => {
-      const rect = el.getBoundingClientRect();
-      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
-      pointerX.set(Math.max(-1, Math.min(1, nx)));
-      pointerY.set(Math.max(-1, Math.min(1, ny)));
-    };
-    const onLeave = () => {
-      pointerX.set(0);
-      pointerY.set(0);
-    };
-    el.addEventListener('mousemove', onMove, { passive: true });
-    el.addEventListener('mouseleave', onLeave, { passive: true });
-    return () => {
-      el.removeEventListener('mousemove', onMove);
-      el.removeEventListener('mouseleave', onLeave);
-    };
-  }, [prefersReduced, isMobileOrCoarse, pointerX, pointerY]);
-
-  // Scroll-scrubbed transition from Hero profile icon -> Standing position + GSAP parallax
-  const [founderLanded, setFounderLanded] = useState(false);
-
-  useEffect(() => {
-    if (prefersReduced) {
-      setFounderLanded(true);
-      return;
+    if (typeof window.ScrollTrigger !== 'undefined') {
+      const id = setTimeout(() => window.ScrollTrigger.refresh(), 150);
+      return () => clearTimeout(id);
     }
-
-    let rafId = null;
-
-    const updateJourney = () => {
-      rafId = null;
-      const heroCharWrap = document.querySelector('.jp-hero-cutout-wrap');
-      const heroCharLayer = document.getElementById('heroMainCharacterLayer');
-      const targetImg = stageRef.current ? stageRef.current.querySelector('.jp-founder-fullbody-img') : null;
-      const ghost = document.getElementById('jpScrollingFounderGhost');
-
-      if (!heroCharWrap || !heroCharLayer || !targetImg || !stageRef.current || !ghost) return;
-
-      const heroEl = document.getElementById('hero');
-      const vpEl = document.getElementById('heroStickyViewport');
-      const pinTravel = heroEl && vpEl ? Math.max(240, heroEl.offsetHeight - vpEl.offsetHeight) : 560;
-
-      const stageRect = stageRef.current.getBoundingClientRect();
-      const targetStageDocTop = stageRect.top + window.scrollY;
-      // Send the main Hero character down into the About standing frame right after sticky Hero unpins
-      const startScroll = pinTravel + 6;
-      const endScroll = Math.max(startScroll + 240, targetStageDocTop - Math.max(90, window.innerHeight * 0.32));
-      const rawP = Math.max(0, Math.min(1, (window.scrollY - startScroll) / (endScroll - startScroll)));
-      // Smooth easeInOutQuad
-      const p = rawP < 0.5 ? 2 * rawP * rawP : 1 - Math.pow(-2 * rawP + 2, 2) / 2;
-
-      if (rawP <= 0.01) {
-        heroCharLayer.style.opacity = '1';
-        ghost.style.opacity = '0';
-        targetImg.style.opacity = '0';
-        setFounderLanded(false);
-      } else if (rawP < 0.96) {
-        const hRect = heroCharWrap.getBoundingClientRect();
-        const tRect = targetImg.getBoundingClientRect();
-
-        // Cross-dissolve smoothly out of Hero character into descending full-body character
-        const fadeFactor = Math.min(1, (rawP - 0.01) / 0.14);
-        heroCharLayer.style.opacity = String((1 - fadeFactor).toFixed(3));
-        ghost.style.opacity = String(fadeFactor.toFixed(3));
-        targetImg.style.opacity = '0';
-
-        const aspect = tRect.height > 0 ? tRect.width / tRect.height : 0.38;
-        const startH = Math.max(240, hRect.height * 1.38);
-        const startW = startH * aspect;
-        const startCx = hRect.left + hRect.width / 2;
-        const startCy = hRect.top + startH * 0.44;
-
-        const endH = tRect.height;
-        const endW = tRect.width;
-        const endCx = tRect.left + tRect.width / 2;
-        const endCy = tRect.top + tRect.height / 2;
-
-        const cx = startCx + (endCx - startCx) * p;
-        const cy = startCy + (endCy - startCy) * p;
-        const w = startW + (endW - startW) * p;
-        const hPx = startH + (endH - startH) * p;
-
-        ghost.style.width = `${w.toFixed(1)}px`;
-        ghost.style.height = `${hPx.toFixed(1)}px`;
-        ghost.style.transform = `translate3d(${(cx - w / 2).toFixed(1)}px, ${(cy - hPx / 2).toFixed(1)}px, 0)`;
-
-        setFounderLanded(rawP >= 0.74);
-      } else {
-        heroCharLayer.style.opacity = '0';
-        ghost.style.opacity = '0';
-        targetImg.style.opacity = '1';
-        setFounderLanded(true);
-      }
-    };
-
-    const scheduleUpdate = () => {
-      if (rafId === null) {
-        rafId = requestAnimationFrame(updateJourney);
-      }
-    };
-
-    updateJourney();
-    window.addEventListener('scroll', scheduleUpdate, { passive: true });
-    window.addEventListener('resize', scheduleUpdate, { passive: true });
-
-    // Also attach GSAP ScrollTrigger listener if loaded for scroll sync
-    if (typeof window.gsap !== 'undefined' && typeof window.ScrollTrigger !== 'undefined') {
-      window.gsap.registerPlugin(window.ScrollTrigger);
-      window.ScrollTrigger.addEventListener('refresh', scheduleUpdate);
-    }
-
-    return () => {
-      window.removeEventListener('scroll', scheduleUpdate);
-      window.removeEventListener('resize', scheduleUpdate);
-      if (rafId !== null) cancelAnimationFrame(rafId);
-    };
-  }, [prefersReduced]);
+  }, []);
 
   const handleCardClick = (href) => {
     const target = document.querySelector(href);
@@ -718,32 +463,21 @@ function AboutFloatingFounder() {
   return h(
     'div',
     { ref: stageRef, className: 'jp-founder-3d-stage' },
-
-    // Decorative editorial halo & 3D stage ring behind the founder
     h('div', { className: 'jp-founder-arch-glow', 'aria-hidden': 'true' }),
     h('div', { className: 'jp-founder-3d-ring', 'aria-hidden': 'true' }),
 
-    // Desktop & Tablet 3D Interactive Stage Container
     h(
-      motion.div,
-      {
-        className: 'jp-founder-scene',
-        style:
-          isMobileOrCoarse || prefersReduced
-            ? {}
-            : {
-                rotateX: tiltX,
-                rotateY: tiltY,
-                transformStyle: 'preserve-3d',
-              },
-      },
-
-      // Center Full-Body Founder Cutout (fixed geometry for pixel-exact scroll handoff)
+      'div',
+      { className: 'jp-founder-scene' },
+      // Center Full-Body Founder Cutout
       h(
-        'div',
+        motion.div,
         {
-          ref: founderWrapRef,
           className: 'jp-founder-center-wrap',
+          initial: prefersReduced ? { opacity: 1 } : { opacity: 0, y: 28, scale: 0.96 },
+          whileInView: { opacity: 1, y: 0, scale: 1 },
+          viewport: { once: true, amount: 0.1 },
+          transition: { duration: 0.85, ease: [0.16, 1, 0.3, 1] },
         },
         h(
           'div',
@@ -758,33 +492,27 @@ function AboutFloatingFounder() {
         ),
         h('div', { className: 'jp-founder-ground-shadow', 'aria-hidden': 'true' }),
         h(
-          motion.div,
-          {
-            className: 'jp-founder-nameplate',
-            animate: { opacity: founderLanded ? 1 : 0.35, y: founderLanded ? 0 : 8 },
-            transition: { duration: 0.4 },
-          },
+          'div',
+          { className: 'jp-founder-nameplate' },
           h('span', { className: 'jp-founder-badge-name' }, founderName),
           h('span', { className: 'jp-founder-badge-role' }, founderRole)
         )
       ),
 
-      // 4 Surrounding Floating 3D Information Cards (fan out as founder arrives)
+      // 4 Surrounding Floating 3D Information Cards
       h(
         motion.div,
         {
           className: 'jp-floating-cards-layer',
           initial: 'hidden',
-          animate: founderLanded ? 'visible' : 'hidden',
+          whileInView: 'visible',
+          viewport: { once: true, amount: 0.1 },
         },
-        FOUNDER_CARDS.map((card, index) =>
+        FOUNDER_CARDS.map((card) =>
           h(
             motion.div,
             {
               key: card.id,
-              ref: (el) => {
-                cardsRef.current[index] = el;
-              },
               className: `jp-founder-float-card jp-slot-${card.slot}`,
               variants: {
                 hidden: prefersReduced
@@ -823,12 +551,13 @@ function AboutFloatingFounder() {
               motion.div,
               {
                 className: 'jp-float-card-inner',
-                animate: prefersReduced || isMobileOrCoarse
-                  ? {}
-                  : {
-                      y: card.floatY,
-                      rotateZ: card.floatRotate,
-                    },
+                animate:
+                  prefersReduced || isMobileOrCoarse
+                    ? {}
+                    : {
+                        y: card.floatY,
+                        rotateZ: card.floatRotate,
+                      },
                 whileHover: prefersReduced
                   ? {}
                   : {
@@ -865,7 +594,7 @@ function AboutFloatingFounder() {
       )
     ),
 
-    // Filmstrip Timecode Ruler Baseline (inspired by reference video)
+    // Filmstrip Timecode Ruler Baseline
     h(
       'div',
       { className: 'jp-filmstrip-ruler', 'aria-hidden': 'true' },
@@ -881,19 +610,6 @@ function AboutFloatingFounder() {
   );
 }
 
-function FounderScrollGhost() {
-  return h(
-    'div',
-    { id: 'jpScrollingFounderGhost', className: 'jp-scrolling-founder-ghost' },
-    h('img', {
-      src: 'images/founder-fullbody.png',
-      alt: '',
-      className: 'jp-scrolling-founder-img',
-      draggable: false,
-    })
-  );
-}
-
 /* ============================================================================
    MOUNT REACT ROOTS CLEANLY
    ============================================================================ */
@@ -901,11 +617,6 @@ function mountMotionSections() {
   const heroMount = document.getElementById('heroPhotographerStage');
   if (heroMount) {
     createRoot(heroMount).render(h(HeroPhotographerStage));
-  }
-
-  const ghostMount = document.getElementById('founderScrollGhostMount');
-  if (ghostMount) {
-    createRoot(ghostMount).render(h(FounderScrollGhost));
   }
 
   const aboutMount = document.getElementById('aboutFloatingFounderMount');
