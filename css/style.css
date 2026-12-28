@@ -4018,18 +4018,17 @@ ul, ol {
   mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
 }
 
-.jp-hero-cutout-video {
+.jp-hero-canvas {
   height: 112%;
   max-height: 112%;
   width: auto;
   max-width: 100%;
-  object-fit: contain;
-  object-position: bottom center;
+  aspect-ratio: 720 / 1280;
+  display: block;
   background: transparent;
   pointer-events: none;
-  filter: none;
-  animation: none;
-  transition: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
 }
 
 .jp-hero-pose-pills {

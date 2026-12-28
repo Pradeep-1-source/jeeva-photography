@@ -4,6 +4,15 @@ import { motion, useReducedMotion } from 'framer-motion';
 
 const h = React.createElement;
 
+const TOTAL_HERO_FRAMES = 192;
+const FRAME_WIDTH = 720;
+const FRAME_HEIGHT = 1280;
+
+function getHeroFramePath(index) {
+  const num = String(Math.max(1, Math.min(TOTAL_HERO_FRAMES, index + 1))).padStart(3, '0');
+  return `images/hero-frames/frame-${num}.webp`;
+}
+
 const HERO_STRIP_PHOTOS = [
   {
     src: 'images/portfolio-jewels-bridal.jpg',
@@ -133,12 +142,16 @@ function useIsCoarsePointer() {
 }
 
 /* ============================================================================
-   ANIMATION 1: GSAP SCROLLTRIGGER PINNED VIDEO SCRUBBING HERO
+   ANIMATION 1: GSAP SCROLLTRIGGER + HTML CANVAS 192-FRAME SCRUBBING HERO
    ============================================================================ */
 function HeroPhotographerStage() {
   const stageRef = useRef(null);
-  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
   const progressBarRef = useRef(null);
+  const frameCacheRef = useRef(new Array(TOTAL_HERO_FRAMES).fill(null));
+  const frameLoadedRef = useRef(new Array(TOTAL_HERO_FRAMES).fill(false));
+  const currentFrameRef = useRef(0);
+  const lastDrawnRef = useRef(-1);
   const [activeStripIdx, setActiveStripIdx] = useState(0);
   const [studioName, setStudioName] = useState('Jeeva');
   const [studioSub, setStudioSub] = useState('Photography');
@@ -165,99 +178,130 @@ function HeroPhotographerStage() {
     };
   }, []);
 
-  // Real GSAP ScrollTrigger pinning + video.currentTime synchronization
+  // Preload 192 transparent WebP frames and bind GSAP ScrollTrigger Canvas rendering
   useEffect(() => {
-    const vid = videoRef.current;
+    const canvas = canvasRef.current;
     const heroEl = document.getElementById('hero');
-    if (!vid || !heroEl) return;
+    if (!canvas || !heroEl) return;
 
-    // Never allow independent autoplay
-    vid.pause();
-    try {
-      vid.currentTime = 0;
-    } catch {}
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return;
+
+    let cancelled = false;
+    let rafId = null;
+    let stInstance = null;
+
+    // Expose frame diagnostics safely on canvas dataset for verification
+    const drawFrame = (requestedIdx, force = false) => {
+      if (cancelled) return;
+      const clamped = Math.max(0, Math.min(TOTAL_HERO_FRAMES - 1, requestedIdx));
+
+      let drawIdx = clamped;
+      if (!frameLoadedRef.current[drawIdx]) {
+        // Fallback to nearest loaded frame so canvas never blanks or flickers
+        let found = -1;
+        for (let offset = 1; offset < TOTAL_HERO_FRAMES; offset++) {
+          if (clamped - offset >= 0 && frameLoadedRef.current[clamped - offset]) {
+            found = clamped - offset;
+            break;
+          }
+          if (clamped + offset < TOTAL_HERO_FRAMES && frameLoadedRef.current[clamped + offset]) {
+            found = clamped + offset;
+            break;
+          }
+        }
+        if (found === -1) return;
+        drawIdx = found;
+      }
+
+      if (!force && lastDrawnRef.current === drawIdx) return;
+
+      const img = frameCacheRef.current[drawIdx];
+      if (!img) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      lastDrawnRef.current = drawIdx;
+      canvas.dataset.currentFrame = String(drawIdx + 1);
+      canvas.dataset.totalFrames = String(TOTAL_HERO_FRAMES);
+    };
+
+    const scheduleDraw = () => {
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          drawFrame(currentFrameRef.current);
+        });
+      }
+    };
+
+    const loadSingleFrame = (idx) =>
+      new Promise((resolve) => {
+        if (cancelled || frameLoadedRef.current[idx] || frameCacheRef.current[idx]) {
+          resolve();
+          return;
+        }
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (cancelled) {
+            resolve();
+            return;
+          }
+          frameCacheRef.current[idx] = img;
+          frameLoadedRef.current[idx] = true;
+          const loadedCount = frameLoadedRef.current.filter(Boolean).length;
+          canvas.dataset.loadedCount = String(loadedCount);
+
+          // Draw frame 0 immediately on load, or refresh current target frame if it just arrived
+          if (idx === 0 || Math.abs(idx - currentFrameRef.current) <= 2) {
+            drawFrame(currentFrameRef.current, idx === currentFrameRef.current);
+          }
+          resolve();
+        };
+        img.onerror = () => resolve();
+        img.src = getHeroFramePath(idx);
+      });
+
+    // Priority preload: frame 0 first, key checkpoints next, then batched sequential preload
+    const preloadSequence = async () => {
+      await loadSingleFrame(0);
+      if (cancelled) return;
+
+      const anchors = [31, 63, 95, 127, 159, 191];
+      await Promise.all(anchors.map((a) => loadSingleFrame(a)));
+      if (cancelled) return;
+
+      const batchSize = 8;
+      for (let start = 1; start < TOTAL_HERO_FRAMES; start += batchSize) {
+        if (cancelled) break;
+        const batch = [];
+        for (let j = start; j < Math.min(TOTAL_HERO_FRAMES, start + batchSize); j++) {
+          if (!frameLoadedRef.current[j]) {
+            batch.push(loadSingleFrame(j));
+          }
+        }
+        if (batch.length) {
+          await Promise.all(batch);
+        }
+      }
+    };
+
+    preloadSequence();
 
     if (prefersReduced || typeof window.gsap === 'undefined' || typeof window.ScrollTrigger === 'undefined') {
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     const gsap = window.gsap;
     const ScrollTrigger = window.ScrollTrigger;
     gsap.registerPlugin(ScrollTrigger);
 
-    let targetProgress = 0;
-    let rafId = null;
-    let pendingSeek = false;
-    let stInstance = null;
-
-    const syncVideoFrame = () => {
-      rafId = null;
-      if (!vid || vid.readyState < 1 || !Number.isFinite(vid.duration) || vid.duration <= 0) {
-        return;
-      }
-
-      // Guarantee video never auto-plays independently
-      if (!vid.paused) {
-        vid.pause();
-      }
-
-      const maxTime = Math.max(0, vid.duration - 0.04);
-      const nextTime = Math.max(0, Math.min(maxTime, targetProgress * maxTime));
-
-      if (Math.abs(vid.currentTime - nextTime) > 0.012) {
-        if (!vid.seeking) {
-          try {
-            vid.currentTime = nextTime;
-          } catch {}
-        } else {
-          pendingSeek = true;
-        }
-      }
-    };
-
-    const scheduleFrame = () => {
-      if (rafId === null) {
-        rafId = requestAnimationFrame(syncVideoFrame);
-      }
-    };
-
-    const onSeeked = () => {
-      if (pendingSeek) {
-        pendingSeek = false;
-        scheduleFrame();
-      }
-    };
-
-    const onLoadedMetadata = () => {
-      vid.pause();
-      try {
-        vid.currentTime = 0;
-      } catch {}
-      scheduleFrame();
-      ScrollTrigger.refresh();
-    };
-
-    // Prime mobile WebKit/Chromium decoder on first touch without playing continuously
-    const primeMobileDecoder = () => {
-      if (vid.readyState >= 1 && vid.paused) {
-        const p = vid.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            vid.pause();
-            scheduleFrame();
-          }).catch(() => {});
-        }
-      }
-    };
-
-    vid.addEventListener('loadedmetadata', onLoadedMetadata);
-    vid.addEventListener('loadeddata', scheduleFrame);
-    vid.addEventListener('seeked', onSeeked);
-    window.addEventListener('touchstart', primeMobileDecoder, { once: true, passive: true });
-
     const scrollDistance = isMobileOrCoarse ? '+=1500' : '+=2200';
 
-    const ctx = gsap.context(() => {
+    const gsapCtx = gsap.context(() => {
       stInstance = ScrollTrigger.create({
         trigger: heroEl,
         start: 'top top',
@@ -267,23 +311,25 @@ function HeroPhotographerStage() {
         anticipatePin: 1,
         scrub: 0.5,
         onUpdate: (self) => {
-          targetProgress = self.progress;
+          const p = Math.max(0, Math.min(1, self.progress));
+          const frameIdx = Math.round(p * (TOTAL_HERO_FRAMES - 1));
+          currentFrameRef.current = frameIdx;
 
           if (progressBarRef.current) {
-            progressBarRef.current.style.transform = `scaleX(${self.progress.toFixed(4)})`;
+            progressBarRef.current.style.transform = `scaleX(${p.toFixed(4)})`;
           }
 
           const nextStrip = Math.min(
             HERO_STRIP_PHOTOS.length - 1,
-            Math.floor(self.progress * HERO_STRIP_PHOTOS.length)
+            Math.floor(p * HERO_STRIP_PHOTOS.length)
           );
           setActiveStripIdx((prev) => (prev !== nextStrip ? nextStrip : prev));
 
-          // Subtle camera flash glint during Phase 3 (taking photograph ~0.32..0.52)
+          // Subtle camera flash glint during eye-level capture phase (~0.28..0.46)
           const lensFlash = document.getElementById('jpHeroLensFlash');
           if (lensFlash) {
-            if (self.progress > 0.30 && self.progress < 0.52) {
-              const wave = Math.sin(((self.progress - 0.30) / 0.22) * Math.PI);
+            if (p > 0.28 && p < 0.46) {
+              const wave = Math.sin(((p - 0.28) / 0.18) * Math.PI);
               lensFlash.style.opacity = String((wave * 0.9).toFixed(3));
               lensFlash.style.transform = `translate(-50%, -50%) scale(${(0.55 + wave * 0.8).toFixed(3)})`;
             } else {
@@ -291,23 +337,16 @@ function HeroPhotographerStage() {
             }
           }
 
-          scheduleFrame();
+          scheduleDraw();
         },
       });
     }, heroEl);
 
-    if (vid.readyState >= 1) {
-      onLoadedMetadata();
-    }
-
     return () => {
-      vid.removeEventListener('loadedmetadata', onLoadedMetadata);
-      vid.removeEventListener('loadeddata', scheduleFrame);
-      vid.removeEventListener('seeked', onSeeked);
-      window.removeEventListener('touchstart', primeMobileDecoder);
+      cancelled = true;
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (stInstance) stInstance.kill();
-      ctx.revert();
+      gsapCtx.revert();
     };
   }, [prefersReduced, isMobileOrCoarse]);
 
@@ -346,7 +385,7 @@ function HeroPhotographerStage() {
       )
     ),
 
-    // Layer 2: Transparent Photographer Video Synchronized Strictly to Scroll (No autoplay, no floating)
+    // Layer 2: HTML Canvas Rendering 192-Frame Scroll-Controlled Photographer Sequence
     h(
       'div',
       { className: 'jp-hero-cutout-wrap' },
@@ -356,19 +395,14 @@ function HeroPhotographerStage() {
           id: 'heroMainCharacterLayer',
           className: 'jp-hero-cutout-float',
         },
-        h(
-          'video',
-          {
-            ref: videoRef,
-            id: 'heroScrubVideo',
-            className: 'jp-hero-cutout-img jp-hero-cutout-video',
-            muted: true,
-            playsInline: true,
-            preload: 'auto',
-            'aria-label': 'Jeeva — Scroll-Controlled Fine-Art Photographer Animation',
-          },
-          h('source', { src: 'images/jeeva-photographer-transparent.webm', type: 'video/webm' })
-        ),
+        h('canvas', {
+          ref: canvasRef,
+          id: 'heroSequenceCanvas',
+          width: FRAME_WIDTH,
+          height: FRAME_HEIGHT,
+          className: 'jp-hero-canvas',
+          'aria-label': 'Jeeva — Scroll-Controlled Fine-Art Photographer Animation',
+        }),
         h('div', { id: 'jpHeroLensFlash', className: 'jp-hero-lens-flash', 'aria-hidden': 'true' })
       )
     ),
