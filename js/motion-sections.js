@@ -155,14 +155,16 @@ function HeroPhotographerStage() {
   const progressBarRef = useRef(null);
   const [activeStripIdx, setActiveStripIdx] = useState(0);
   const [studioName, setStudioName] = useState('Jeeva');
+  const [studioSub, setStudioSub] = useState('Photography');
   const prefersReduced = useReducedMotion();
 
   useEffect(() => {
     const syncBrand = () => {
       if (typeof window.JeevaDB !== 'undefined' && typeof window.JeevaDB.getHome === 'function') {
         const home = window.JeevaDB.getHome();
-        if (home && home.studioNameScript) {
-          setStudioName(home.studioNameScript);
+        if (home) {
+          if (home.studioNameScript) setStudioName(home.studioNameScript);
+          if (home.studioNameSerif) setStudioSub(home.studioNameSerif);
         }
       }
     };
@@ -175,6 +177,9 @@ function HeroPhotographerStage() {
     };
   }, []);
 
+  // Build single-line Hero backdrop text ("photography jeeva")
+  const backdropBrandText = `${studioSub} ${studioName}`.trim().toLowerCase();
+
   useEffect(() => {
     const onHeroProgress = (e) => {
       const p = e.detail ? e.detail.heroProgress : 0;
@@ -183,8 +188,7 @@ function HeroPhotographerStage() {
       }
       if (subLabelRef.current) {
         const textP = Math.min(1, p / 0.35);
-        subLabelRef.current.style.opacity = String((0.42 + textP * 0.58).toFixed(3));
-        subLabelRef.current.style.transform = `translate3d(0, ${((1 - textP) * 8).toFixed(2)}px, 0)`;
+        subLabelRef.current.style.opacity = String((0.72 + textP * 0.28).toFixed(3));
       }
       const nextStrip = Math.min(
         HERO_STRIP_PHOTOS.length - 1,
@@ -217,7 +221,7 @@ function HeroPhotographerStage() {
     // Subtle champagne gold studio aura behind photographer
     h('div', { className: 'jp-hero-studio-aura', 'aria-hidden': 'true' }),
 
-    // Layer 1: PHOTOGRAPHY JEEVA + Large Gold JEEVA Typography Behind Photographer
+    // Layer 1: Single-Line Large Gold "photography jeeva" Typography Behind Photographer
     h(
       'div',
       {
@@ -231,12 +235,10 @@ function HeroPhotographerStage() {
           'span',
           {
             ref: subLabelRef,
-            className: 'jp-hero-wordmark-sub',
-            style: prefersReduced ? { opacity: 1 } : { opacity: 0.42, transform: 'translate3d(0, 8px, 0)' },
+            className: 'jp-hero-wordmark-main',
           },
-          'PHOTOGRAPHY JEEVA'
-        ),
-        h('span', { className: 'jp-hero-wordmark-main' }, studioName.toLowerCase())
+          backdropBrandText
+        )
       )
     ),
 

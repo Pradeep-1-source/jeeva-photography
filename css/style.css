@@ -3939,7 +3939,7 @@ ul, ol {
 /* Giant Background Brand Typography */
 .jp-hero-backdrop-type {
   position: absolute;
-  top: clamp(0rem, 0.8vh, 0.5rem);
+  top: clamp(3.4rem, 12vh, 6.2rem);
   left: 0;
   right: 0;
   display: flex;
@@ -3955,19 +3955,21 @@ ul, ol {
   flex-direction: column;
   align-items: center;
   text-align: center;
+  width: 100%;
 }
 
 .jp-hero-wordmark-main {
   font-family: var(--font-serif);
-  font-size: clamp(4.8rem, 15.5vw, 13.5rem);
+  font-size: clamp(2.35rem, 8.2vw, 7.6rem);
   font-weight: 700;
-  line-height: 0.84;
-  letter-spacing: -0.035em;
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
   background: linear-gradient(
     180deg,
-    rgba(242, 226, 198, 0.92) 0%,
-    rgba(212, 180, 131, 0.56) 65%,
-    rgba(212, 180, 131, 0.14) 100%
+    rgba(242, 226, 198, 0.94) 0%,
+    rgba(212, 180, 131, 0.58) 65%,
+    rgba(212, 180, 131, 0.16) 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
@@ -3975,27 +3977,16 @@ ul, ol {
   text-shadow: 0 18px 45px rgba(12, 18, 11, 0.35);
 }
 
-.jp-hero-wordmark-sub {
-  margin-bottom: 0.55rem;
-  font-family: var(--font-sans);
-  font-size: clamp(0.66rem, 1.1vw, 0.92rem);
-  font-weight: 600;
-  letter-spacing: 0.52em;
-  color: rgba(242, 226, 198, 0.85);
-  text-shadow: 0 4px 16px rgba(12, 18, 11, 0.45);
-  will-change: opacity, transform;
-}
-
 /* Hero Character Target Slot (Shared Canvas starts here) */
 .jp-hero-cutout-wrap {
   position: relative;
   z-index: 3;
   width: min(440px, 88vw);
-  height: clamp(240px, 36.5vh, 385px);
+  height: clamp(255px, 39vh, 405px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  margin-top: clamp(1.35rem, 2.8vh, 2.05rem);
+  margin-top: clamp(0.25rem, 0.8vh, 0.6rem);
   overflow: visible;
 }
 
@@ -4684,12 +4675,12 @@ ul, ol {
   }
 
   .jp-hero-backdrop-type {
-    top: 0.1rem;
+    top: 4.8rem;
   }
 
   .jp-hero-cutout-wrap {
-    height: clamp(210px, 31vh, 275px);
-    margin-top: 1.35rem;
+    height: clamp(220px, 33vh, 285px);
+    margin-top: 0.45rem;
   }
 
   .hero-section .hero-title {
