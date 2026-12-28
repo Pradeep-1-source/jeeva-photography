@@ -3939,7 +3939,7 @@ ul, ol {
 /* Giant Background Brand Typography */
 .jp-hero-backdrop-type {
   position: absolute;
-  top: clamp(0.3rem, 2.2vh, 1.8rem);
+  top: clamp(0rem, 0.8vh, 0.5rem);
   left: 0;
   right: 0;
   display: flex;
@@ -3959,7 +3959,7 @@ ul, ol {
 
 .jp-hero-wordmark-main {
   font-family: var(--font-serif);
-  font-size: clamp(5rem, 16.5vw, 14rem);
+  font-size: clamp(4.8rem, 15.5vw, 13.5rem);
   font-weight: 700;
   line-height: 0.84;
   letter-spacing: -0.035em;
@@ -3976,59 +3976,56 @@ ul, ol {
 }
 
 .jp-hero-wordmark-sub {
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.55rem;
   font-family: var(--font-sans);
-  font-size: clamp(0.68rem, 1.2vw, 0.95rem);
+  font-size: clamp(0.66rem, 1.1vw, 0.92rem);
   font-weight: 600;
-  letter-spacing: 0.65em;
-  color: rgba(242, 226, 198, 0.62);
+  letter-spacing: 0.52em;
+  color: rgba(242, 226, 198, 0.85);
+  text-shadow: 0 4px 16px rgba(12, 18, 11, 0.45);
+  will-change: opacity, transform;
 }
 
-/* Realistic Transparent Video Photographer Stage */
+/* Hero Character Target Slot (Shared Canvas starts here) */
 .jp-hero-cutout-wrap {
   position: relative;
   z-index: 3;
   width: min(440px, 88vw);
-  height: clamp(255px, 39vh, 410px);
+  height: clamp(240px, 36.5vh, 385px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  margin-top: clamp(0.15rem, 0.8vh, 0.45rem);
+  margin-top: clamp(1.35rem, 2.8vh, 2.05rem);
   overflow: visible;
 }
 
-.jp-hero-cutout-float {
+.jp-hero-canvas-slot {
   position: relative;
-  width: 100%;
   height: 100%;
+  aspect-ratio: 720 / 1280;
   display: flex;
   align-items: flex-end;
   justify-content: center;
 }
 
-.jp-hero-cutout-img {
-  position: absolute;
-  bottom: 0;
-  max-height: 100%;
-  width: auto;
-  max-width: 100%;
-  object-fit: contain;
-  object-position: bottom center;
+/* Single Shared Canvas Element travelling seamlessly from Hero -> About */
+.jp-shared-character-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+  display: block;
+  background: transparent;
+  pointer-events: none;
+  transform-origin: top left;
+  will-change: transform, width, height;
   -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
 }
 
-.jp-hero-canvas {
-  height: 112%;
-  max-height: 112%;
-  width: auto;
-  max-width: 100%;
-  aspect-ratio: 720 / 1280;
-  display: block;
-  background: transparent;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+.jp-shared-character-canvas.is-in-about {
+  -webkit-mask-image: linear-gradient(to bottom, #000 92%, rgba(0, 0, 0, 0.7) 97%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 92%, rgba(0, 0, 0, 0.7) 97%, transparent 100%);
 }
 
 .jp-hero-pose-pills {
@@ -4438,26 +4435,23 @@ ul, ol {
   transform: translateZ(20px);
 }
 
-.jp-founder-float-inner {
+.jp-about-canvas-slot {
+  height: clamp(390px, 58vh, 480px);
+  aspect-ratio: 720 / 1280;
+  position: relative;
   display: flex;
+  align-items: flex-end;
   justify-content: center;
 }
 
-.jp-founder-fullbody-img {
-  height: clamp(400px, 59vh, 490px);
-  width: auto;
-  max-width: 100%;
-  object-fit: contain;
-  filter: drop-shadow(0 26px 34px rgba(28, 38, 27, 0.28));
-  will-change: transform;
-}
-
 .jp-founder-ground-shadow {
-  width: 210px;
-  height: 22px;
-  margin-top: -10px;
+  width: 240px;
+  height: 24px;
+  margin-top: -12px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(30, 39, 29, 0.34) 0%, transparent 72%);
+  background: radial-gradient(ellipse at center, rgba(24, 34, 23, 0.36) 0%, transparent 72%);
+  position: relative;
+  z-index: 2;
 }
 
 .jp-founder-nameplate {
@@ -4647,9 +4641,8 @@ ul, ol {
     gap: 1.75rem;
   }
 
-  .jp-founder-fullbody-img {
-    height: auto;
-    max-height: 410px;
+  .jp-about-canvas-slot {
+    height: clamp(320px, 44vh, 390px);
   }
 
   .jp-founder-3d-ring {
@@ -4691,12 +4684,12 @@ ul, ol {
   }
 
   .jp-hero-backdrop-type {
-    top: 0.35rem;
+    top: 0.1rem;
   }
 
   .jp-hero-cutout-wrap {
-    height: clamp(230px, 34vh, 290px);
-    margin-top: 0.65rem;
+    height: clamp(210px, 31vh, 275px);
+    margin-top: 1.35rem;
   }
 
   .hero-section .hero-title {
@@ -4770,8 +4763,8 @@ ul, ol {
     grid-template-columns: 1fr;
   }
 
-  .jp-founder-fullbody-img {
-    max-height: 360px;
+  .jp-about-canvas-slot {
+    height: 330px;
   }
 }
 
